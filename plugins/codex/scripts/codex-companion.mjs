@@ -53,6 +53,7 @@ import {
   SESSION_ID_ENV
 } from "./lib/tracked-jobs.mjs";
 import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
+import { runTransportOperation } from "./lib/transport-operation.mjs";
 import {
   renderNativeReviewResult,
   renderReviewResult,
@@ -83,7 +84,8 @@ function printUsage() {
       "  node scripts/codex-companion.mjs transfer [--source <claude-jsonl>] [--json]",
       "  node scripts/codex-companion.mjs status [job-id] [--all] [--json]",
       "  node scripts/codex-companion.mjs result [job-id] [--json]",
-      "  node scripts/codex-companion.mjs cancel [job-id] [--json]"
+      "  node scripts/codex-companion.mjs cancel [job-id] [--json]",
+      "  node scripts/codex-companion.mjs operation --input <json> --json"
     ].join("\n")
   );
 }
@@ -1021,6 +1023,14 @@ async function handleCancel(argv) {
   outputCommandResult(payload, renderCancelReport(nextJob), options.json);
 }
 
+async function handleOperation(argv) {
+  const { options } = parseCommandInput(argv, { valueOptions: ["input"], booleanOptions: ["json"] });
+  if (!options.input) throw new Error("operation requires --input <json>.");
+  const receipt = await runTransportOperation(JSON.parse(options.input));
+  outputResult(receipt, true);
+  if (receipt.terminal_state !== "COMMITTED") process.exitCode = 1;
+}
+
 async function main() {
   const [subcommand, ...argv] = process.argv.slice(2);
   if (!subcommand || subcommand === "help" || subcommand === "--help") {
@@ -1060,6 +1070,9 @@ async function main() {
       break;
     case "cancel":
       await handleCancel(argv);
+      break;
+    case "operation":
+      await handleOperation(argv);
       break;
     default:
       throw new Error(`Unknown subcommand: ${subcommand}`);

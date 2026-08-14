@@ -15,6 +15,7 @@
   "include": [
     "plugins/codex/scripts/lib/app-server.mjs",
     "plugins/codex/scripts/lib/codex.mjs",
+    "plugins/codex/scripts/lib/transport-operation.mjs",
     "plugins/codex/scripts/lib/fs.mjs",
     "plugins/codex/scripts/lib/process.mjs",
     "plugins/codex/scripts/lib/app-server-protocol.d.ts",
