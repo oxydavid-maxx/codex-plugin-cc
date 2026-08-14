@@ -99,6 +99,26 @@ test("operation returns REJECTED_NO_MUTATION for resume-latest and transport own
   assert.equal(JSON.parse(forbidden.stdout).terminal_state, "REJECTED_NO_MUTATION");
 });
 
+test("operation rejects a missing exact thread during read-only target preflight", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(workspace);
+  const payload = operation({
+    cwd: workspace,
+    action: "thread.resume",
+    resume_thread_id: "thread-missing"
+  });
+
+  const result = invoke(workspace, buildEnv(binDir), payload);
+  assert.notEqual(result.status, 0);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.terminal_state, "REJECTED_NO_MUTATION");
+  assert.match(receipt.reason, /preflight/i);
+  const fakeState = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  assert.equal(fakeState.threads.length, 0);
+});
+
 test("operation marks an error after app-server side effect as UNKNOWN_RECONCILE_REQUIRED", () => {
   const workspace = makeTempDir();
   const binDir = makeTempDir();

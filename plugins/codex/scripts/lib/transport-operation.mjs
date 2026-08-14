@@ -13,6 +13,7 @@ const ACTIONS = new Set([
 const FORBIDDEN_OWNERSHIP_KEYS = new Set([
   "roster", "owner", "ceo", "heartbeat", "scheduler", "closeout", "outcome", "vault", "model_policy"
 ]);
+const NON_MUTATING_ACTIONS = new Set(["model.list", "thread.read", "job.status", "job.result"]);
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
@@ -115,6 +116,27 @@ async function preflightThread(client, threadId) {
   return client.request("thread/read", { threadId });
 }
 
+async function preflightOperation(operation) {
+  if (["thread.resume", "thread.read", "turn.start", "turn.interrupt"].includes(operation.action)) {
+    return withClient(operation.cwd, (client) => preflightThread(client, operation.resume_thread_id));
+  }
+  if (["job.status", "job.result", "job.cancel"].includes(operation.action)) {
+    const jobId = requiredString(operation.job_id, "job_id");
+    const job = listJobs(operation.cwd).find((candidate) => candidate.id === jobId);
+    if (!job) throw new Error(`Job not found: ${jobId}`);
+    return { job_id: jobId };
+  }
+  if (operation.action === "session.transfer") {
+    const sourcePath = requiredString(operation.source_path, "source_path");
+    if (!fs.existsSync(sourcePath) || !fs.statSync(sourcePath).isFile()) {
+      throw new Error(`Transfer source is unreachable: ${sourcePath}`);
+    }
+    return { source_path: sourcePath };
+  }
+  // Starting a thread or listing models still requires a reachable app-server tool.
+  return withClient(operation.cwd, async () => ({ tool: "codex-app-server" }));
+}
+
 async function executeLive(operation) {
   if (operation.action === "job.status" || operation.action === "job.result") {
     const jobId = requiredString(operation.job_id, "job_id");
@@ -181,6 +203,36 @@ export async function runTransportOperation(input) {
     return { ...previous.receipt, replayed: true };
   }
   const startedAt = now();
+  try {
+    await preflightOperation(operation);
+  } catch (error) {
+    const rejected = receipt(operation, "REJECTED_NO_MUTATION", startedAt, {
+      reason: `preflight rejected before dispatch: ${error instanceof Error ? error.message : String(error)}`,
+      timestamps: { started_at: startedAt, completed_at: now() }
+    });
+    writeOperation(file, { payload_digest: payloadDigest, receipt: rejected });
+    return rejected;
+  }
+  if (NON_MUTATING_ACTIONS.has(operation.action)) {
+    try {
+      const live = await executeLive(operation);
+      const { binding = {}, ...result } = live;
+      const committed = receipt(operation, "COMMITTED", startedAt, {
+        ...binding,
+        ...result,
+        timestamps: { started_at: startedAt, completed_at: now() }
+      });
+      writeOperation(file, { payload_digest: payloadDigest, receipt: committed });
+      return committed;
+    } catch (error) {
+      const rejected = receipt(operation, "REJECTED_NO_MUTATION", startedAt, {
+        reason: `read-only operation rejected: ${error instanceof Error ? error.message : String(error)}`,
+        timestamps: { started_at: startedAt, completed_at: now() }
+      });
+      writeOperation(file, { payload_digest: payloadDigest, receipt: rejected });
+      return rejected;
+    }
+  }
   const pending = receipt(operation, "UNKNOWN_RECONCILE_REQUIRED", startedAt, { reason: "operation dispatched; reconciliation required after interrupted execution" });
   writeOperation(file, { payload_digest: payloadDigest, receipt: pending });
   try {
