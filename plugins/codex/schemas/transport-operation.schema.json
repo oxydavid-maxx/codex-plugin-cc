@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Skill Brain provider-neutral execution transport operation",
+  "type": "object",
+  "required": ["operation_id", "attempt_id", "assignment_digest", "action", "cwd", "requested_model", "requested_effort", "resume_thread_id", "background"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1 },
+    "attempt_id": { "type": "string", "minLength": 1 },
+    "assignment_digest": { "type": "string", "minLength": 1 },
+    "action": { "enum": ["model.list", "thread.start", "thread.resume", "thread.read", "turn.start", "turn.interrupt", "job.status", "job.result", "job.cancel", "session.transfer"] },
+    "cwd": { "type": "string", "minLength": 1 },
+    "requested_model": { "type": "string", "minLength": 1 },
+    "requested_effort": { "type": "string", "minLength": 1 },
+    "resume_thread_id": { "type": ["string", "null"] },
+    "background": { "type": "boolean" }
+  },
+  "not": { "anyOf": [
+    { "required": ["roster"] }, { "required": ["owner"] }, { "required": ["ceo"] },
+    { "required": ["heartbeat"] }, { "required": ["scheduler"] }, { "required": ["closeout"] },
+    { "required": ["outcome"] }, { "required": ["vault"] }, { "required": ["model_policy"] }
+  ] }
+}

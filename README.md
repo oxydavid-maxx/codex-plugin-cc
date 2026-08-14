@@ -24,13 +24,13 @@ they already have.
 Add the marketplace in Claude Code:
 
 ```bash
-/plugin marketplace add openai/codex-plugin-cc
+/plugin marketplace add oxydavid-maxx/codex-plugin-cc
 ```
 
 Install the plugin:
 
 ```bash
-/plugin install codex@openai-codex
+/plugin install codex@skill-brain-codex
 ```
 
 Reload plugins:
@@ -38,6 +38,9 @@ Reload plugins:
 ```bash
 /reload-plugins
 ```
+
+For an official marketplace update, use `/plugin update codex@skill-brain-codex`.
+Keep one enabled `codex` copy; do not install a second marketplace copy.
 
 Then run:
 

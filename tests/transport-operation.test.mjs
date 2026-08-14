@@ -1,0 +1,113 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+
+import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
+import { initGitRepo, makeTempDir, run } from "./helpers.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SCRIPT = path.join(ROOT, "plugins", "codex", "scripts", "codex-companion.mjs");
+
+function operation(overrides = {}) {
+  return {
+    operation_id: "sb-operation-001",
+    attempt_id: "attempt-001",
+    assignment_digest: crypto.createHash("sha256").update("assignment").digest("hex"),
+    action: "thread.start",
+    cwd: overrides.cwd,
+    requested_model: "gpt-5.6-terra",
+    requested_effort: "high",
+    resume_thread_id: null,
+    background: false,
+    ...overrides
+  };
+}
+
+function invoke(workspace, env, payload) {
+  return run(process.execPath, [SCRIPT, "operation", "--input", JSON.stringify(payload), "--json"], { cwd: workspace, env });
+}
+
+test("operation persists a committed thread start and replays its original receipt", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(workspace);
+  const payload = operation({ cwd: workspace });
+
+  const first = invoke(workspace, buildEnv(binDir), payload);
+  assert.equal(first.status, 0, first.stderr);
+  const receipt = JSON.parse(first.stdout);
+  assert.equal(receipt.terminal_state, "COMMITTED");
+  assert.equal(receipt.replayed, false);
+  assert.equal(receipt.requested.model, "gpt-5.6-terra");
+  assert.equal(receipt.host_accepted.model, "gpt-5.6-terra");
+  assert.equal(receipt.effective.model, "gpt-5.6-terra");
+  assert.equal(receipt.host_accepted.effort, null);
+  assert.equal(receipt.effective.effort, null);
+  assert.ok(receipt.ids.thread_id);
+
+  const replay = invoke(workspace, buildEnv(binDir), payload);
+  assert.equal(replay.status, 0, replay.stderr);
+  const replayReceipt = JSON.parse(replay.stdout);
+  assert.equal(replayReceipt.replayed, true);
+  assert.equal(replayReceipt.timestamps.completed_at, receipt.timestamps.completed_at);
+  assert.equal(replayReceipt.ids.thread_id, receipt.ids.thread_id);
+});
+
+test("operation rejects a conflicting payload before a second mutation", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(workspace);
+  const firstPayload = operation({ cwd: workspace });
+  assert.equal(invoke(workspace, buildEnv(binDir), firstPayload).status, 0);
+
+  const conflict = invoke(workspace, buildEnv(binDir), { ...firstPayload, requested_effort: "medium" });
+  assert.notEqual(conflict.status, 0);
+  assert.match(conflict.stderr, /operation_id.*different payload/i);
+  const fakeState = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  assert.equal(fakeState.threads.length, 1);
+});
+
+test("operation returns REJECTED_NO_MUTATION for invalid preflight without starting an app-server", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(workspace);
+  const missing = path.join(workspace, "missing");
+  const result = invoke(workspace, buildEnv(binDir), operation({ cwd: missing }));
+  assert.notEqual(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).terminal_state, "REJECTED_NO_MUTATION");
+  const statePath = path.join(binDir, "fake-codex-state.json");
+  assert.equal(fs.existsSync(statePath), false);
+});
+
+test("operation returns REJECTED_NO_MUTATION for resume-latest and transport ownership fields", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(workspace);
+  const invalidResume = invoke(workspace, buildEnv(binDir), operation({ cwd: workspace, action: "thread.resume", resume_thread_id: null }));
+  assert.notEqual(invalidResume.status, 0);
+  assert.equal(JSON.parse(invalidResume.stdout).terminal_state, "REJECTED_NO_MUTATION");
+  const forbidden = invoke(workspace, buildEnv(binDir), operation({ cwd: workspace, roster: [] }));
+  assert.notEqual(forbidden.status, 0);
+  assert.equal(JSON.parse(forbidden.stdout).terminal_state, "REJECTED_NO_MUTATION");
+});
+
+test("operation marks an error after app-server side effect as UNKNOWN_RECONCILE_REQUIRED", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir, "thread-start-error-after-side-effect");
+  initGitRepo(workspace);
+  const result = invoke(workspace, buildEnv(binDir), operation({ cwd: workspace }));
+  assert.notEqual(result.status, 0);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.terminal_state, "UNKNOWN_RECONCILE_REQUIRED");
+  const fakeState = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  assert.equal(fakeState.threads.length, 1);
+});
