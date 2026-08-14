@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6-sb.3
+
+- Bind the requested reasoning effort into app-server thread start and resume configuration so worker custody cannot silently inherit a different effort.
+
 ## 1.0.6-sb.2
 
 - Require every typed transport operation to declare `read-only` or cwd-scoped `workspace-write` sandbox authority.

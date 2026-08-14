@@ -94,7 +94,7 @@ function receipt(operation, terminalState, startedAt, extras = {}) {
     host_accepted: { model: null, effort: null, binding_source: null },
     effective: { model: null, effort: null, binding_source: null },
     ids: { job_id: null, thread_id: operation.resume_thread_id, turn_id: null },
-    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.2" },
+    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.3" },
     timestamps: { started_at: startedAt, completed_at: null },
     ...extras
   };
@@ -165,12 +165,12 @@ async function executeLive(operation) {
     if (operation.action === "model.list") return { result: await client.request("model/list", {}) };
     if (operation.action === "thread.read") return { result: await preflightThread(client, operation.resume_thread_id) };
     if (operation.action === "thread.start") {
-      const response = await client.request("thread/start", { cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: operation.sandbox_mode, ephemeral: false });
+      const response = await client.request("thread/start", { cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: operation.sandbox_mode, config: { model_reasoning_effort: operation.requested_effort }, ephemeral: false });
       return { ids: { thread_id: response.thread.id }, binding: modelBinding(response, operation), result: response };
     }
     const target = await preflightThread(client, operation.resume_thread_id);
     if (operation.action === "thread.resume") {
-      const response = await client.request("thread/resume", { threadId: operation.resume_thread_id, cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: operation.sandbox_mode });
+      const response = await client.request("thread/resume", { threadId: operation.resume_thread_id, cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: operation.sandbox_mode, config: { model_reasoning_effort: operation.requested_effort } });
       return { ids: { thread_id: response.thread.id }, binding: modelBinding(response, operation), result: response, preflight: target };
     }
     if (operation.action === "turn.interrupt") {

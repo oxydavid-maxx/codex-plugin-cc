@@ -43,8 +43,11 @@ test("operation binds an explicit workspace-write sandbox to thread start", () =
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.terminal_state, "COMMITTED");
   assert.equal(receipt.requested.sandbox_mode, "workspace-write");
+  assert.equal(receipt.host_accepted.effort, "high");
+  assert.equal(receipt.effective.effort, "high");
   const fakeState = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
   assert.equal(fakeState.lastThreadStartParams.sandbox, "workspace-write");
+  assert.equal(fakeState.lastThreadStartParams.config.model_reasoning_effort, "high");
   assert.equal(fakeState.lastThreadStartParams.cwd, workspace);
   assert.equal(fakeState.lastThreadStartParams.approvalPolicy, "never");
 });
@@ -86,8 +89,11 @@ test("operation binds the same explicit sandbox when resuming the exact thread",
   const receipt = JSON.parse(resumed.stdout);
   assert.equal(receipt.terminal_state, "COMMITTED");
   assert.equal(receipt.requested.sandbox_mode, "workspace-write");
+  assert.equal(receipt.host_accepted.effort, "high");
+  assert.equal(receipt.effective.effort, "high");
   const fakeState = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
   assert.equal(fakeState.lastThreadResumeParams.sandbox, "workspace-write");
+  assert.equal(fakeState.lastThreadResumeParams.config.model_reasoning_effort, "high");
   assert.equal(fakeState.lastThreadResumeParams.threadId, started.ids.thread_id);
 });
 
