@@ -116,8 +116,8 @@ test("operation persists a committed thread start and replays its original recei
   assert.equal(receipt.requested.model, "gpt-5.6-terra");
   assert.equal(receipt.host_accepted.model, "gpt-5.6-terra");
   assert.equal(receipt.effective.model, "gpt-5.6-terra");
-  assert.equal(receipt.host_accepted.effort, null);
-  assert.equal(receipt.effective.effort, null);
+  assert.equal(receipt.host_accepted.effort, "high");
+  assert.equal(receipt.effective.effort, "high");
   assert.ok(receipt.ids.thread_id);
 
   const replay = invoke(workspace, buildEnv(binDir), payload);
