@@ -14,6 +14,7 @@ const FORBIDDEN_OWNERSHIP_KEYS = new Set([
   "roster", "owner", "ceo", "heartbeat", "scheduler", "closeout", "outcome", "vault", "model_policy"
 ]);
 const NON_MUTATING_ACTIONS = new Set(["model.list", "thread.read", "job.status", "job.result"]);
+const SANDBOX_MODES = new Set(["read-only", "workspace-write"]);
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
@@ -64,10 +65,12 @@ function validate(payload) {
     cwd: requiredString(payload.cwd, "cwd"),
     requested_model: requiredString(payload.requested_model, "requested_model"),
     requested_effort: requiredString(payload.requested_effort, "requested_effort"),
+    sandbox_mode: requiredString(payload.sandbox_mode, "sandbox_mode"),
     resume_thread_id: payload.resume_thread_id === null ? null : requiredString(payload.resume_thread_id, "resume_thread_id"),
     background: payload.background
   };
   if (!ACTIONS.has(operation.action)) throw new Error(`Unsupported operation action: ${operation.action}`);
+  if (!SANDBOX_MODES.has(operation.sandbox_mode)) throw new Error(`Unsupported sandbox_mode: ${operation.sandbox_mode}`);
   if (typeof operation.background !== "boolean") throw new Error("operation.background must be boolean.");
   if (!fs.existsSync(operation.cwd) || !fs.statSync(operation.cwd).isDirectory()) throw new Error(`Operation cwd is unreachable: ${operation.cwd}`);
   if (["thread.resume", "thread.read", "turn.start", "turn.interrupt"].includes(operation.action) && !operation.resume_thread_id) {
@@ -87,11 +90,11 @@ function receipt(operation, terminalState, startedAt, extras = {}) {
     assignment_digest: operation.assignment_digest,
     action: operation.action,
     target: { cwd: operation.cwd, reachability: "reachable", as_of: now() },
-    requested: { model: operation.requested_model, effort: operation.requested_effort },
+    requested: { model: operation.requested_model, effort: operation.requested_effort, sandbox_mode: operation.sandbox_mode },
     host_accepted: { model: null, effort: null, binding_source: null },
     effective: { model: null, effort: null, binding_source: null },
     ids: { job_id: null, thread_id: operation.resume_thread_id, turn_id: null },
-    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.1" },
+    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.2" },
     timestamps: { started_at: startedAt, completed_at: null },
     ...extras
   };
@@ -162,12 +165,12 @@ async function executeLive(operation) {
     if (operation.action === "model.list") return { result: await client.request("model/list", {}) };
     if (operation.action === "thread.read") return { result: await preflightThread(client, operation.resume_thread_id) };
     if (operation.action === "thread.start") {
-      const response = await client.request("thread/start", { cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: "read-only", ephemeral: false });
+      const response = await client.request("thread/start", { cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: operation.sandbox_mode, ephemeral: false });
       return { ids: { thread_id: response.thread.id }, binding: modelBinding(response, operation), result: response };
     }
     const target = await preflightThread(client, operation.resume_thread_id);
     if (operation.action === "thread.resume") {
-      const response = await client.request("thread/resume", { threadId: operation.resume_thread_id, cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: "read-only" });
+      const response = await client.request("thread/resume", { threadId: operation.resume_thread_id, cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: operation.sandbox_mode });
       return { ids: { thread_id: response.thread.id }, binding: modelBinding(response, operation), result: response, preflight: target };
     }
     if (operation.action === "turn.interrupt") {

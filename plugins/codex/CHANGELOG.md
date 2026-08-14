@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6-sb.2
+
+- Require every typed transport operation to declare `read-only` or cwd-scoped `workspace-write` sandbox authority.
+- Forward the exact sandbox binding to both `thread.start` and `thread.resume` while keeping approval policy `never`.
+
 ## 1.0.6-sb.1
 
 - Add the closed, JSON-only `codex-companion operation` ExecutionTransport entrypoint for provider-neutral Skill Brain integrations.

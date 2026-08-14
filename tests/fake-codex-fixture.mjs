@@ -312,6 +312,7 @@ rl.on("line", (line) => {
         if (requiresExperimental("persistExtendedHistory", message, state) || requiresExperimental("persistFullHistory", message, state)) {
           throw new Error("thread/start.persistFullHistory requires experimentalApi capability");
         }
+        state.lastThreadStartParams = message.params;
         const thread = nextThread(state, message.params.cwd, message.params.ephemeral);
         if (BEHAVIOR === "thread-start-error-after-side-effect") {
           throw new Error("connection ended after creating thread");
@@ -343,10 +344,17 @@ rl.on("line", (line) => {
         break;
       }
 
+      case "thread/read": {
+        const thread = ensureThread(state, message.params.threadId);
+        send({ id: message.id, result: { thread: buildThread(thread) } });
+        break;
+      }
+
       case "thread/resume": {
         if (requiresExperimental("persistExtendedHistory", message, state) || requiresExperimental("persistFullHistory", message, state)) {
           throw new Error("thread/resume.persistFullHistory requires experimentalApi capability");
         }
+        state.lastThreadResumeParams = message.params;
         const thread = ensureThread(state, message.params.threadId);
         thread.updatedAt = now();
         saveState(state);

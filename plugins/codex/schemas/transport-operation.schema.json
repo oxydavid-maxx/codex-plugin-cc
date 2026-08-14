@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Skill Brain provider-neutral execution transport operation",
   "type": "object",
-  "required": ["operation_id", "attempt_id", "assignment_digest", "action", "cwd", "requested_model", "requested_effort", "resume_thread_id", "background"],
+  "required": ["operation_id", "attempt_id", "assignment_digest", "action", "cwd", "requested_model", "requested_effort", "sandbox_mode", "resume_thread_id", "background"],
   "properties": {
     "operation_id": { "type": "string", "minLength": 1 },
     "attempt_id": { "type": "string", "minLength": 1 },
@@ -11,6 +11,7 @@
     "cwd": { "type": "string", "minLength": 1 },
     "requested_model": { "type": "string", "minLength": 1 },
     "requested_effort": { "type": "string", "minLength": 1 },
+    "sandbox_mode": { "enum": ["read-only", "workspace-write"] },
     "resume_thread_id": { "type": ["string", "null"] },
     "background": { "type": "boolean" }
   },

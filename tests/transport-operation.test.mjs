@@ -21,11 +21,75 @@ function operation(overrides = {}) {
     cwd: overrides.cwd,
     requested_model: "gpt-5.6-terra",
     requested_effort: "high",
+    sandbox_mode: "read-only",
     resume_thread_id: null,
     background: false,
     ...overrides
   };
 }
+
+test("operation binds an explicit workspace-write sandbox to thread start", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(workspace);
+
+  const result = invoke(workspace, buildEnv(binDir), operation({
+    cwd: workspace,
+    sandbox_mode: "workspace-write"
+  }));
+
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.terminal_state, "COMMITTED");
+  assert.equal(receipt.requested.sandbox_mode, "workspace-write");
+  const fakeState = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  assert.equal(fakeState.lastThreadStartParams.sandbox, "workspace-write");
+  assert.equal(fakeState.lastThreadStartParams.cwd, workspace);
+  assert.equal(fakeState.lastThreadStartParams.approvalPolicy, "never");
+});
+
+test("operation rejects an unsupported sandbox mode before mutation", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(workspace);
+
+  const result = invoke(workspace, buildEnv(binDir), operation({
+    cwd: workspace,
+    sandbox_mode: "danger-full-access"
+  }));
+
+  assert.notEqual(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).terminal_state, "REJECTED_NO_MUTATION");
+  const statePath = path.join(binDir, "fake-codex-state.json");
+  assert.equal(fs.existsSync(statePath), false);
+});
+
+test("operation binds the same explicit sandbox when resuming the exact thread", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(workspace);
+  const env = buildEnv(binDir);
+  const started = JSON.parse(invoke(workspace, env, operation({ cwd: workspace })).stdout);
+
+  const resumed = invoke(workspace, env, operation({
+    operation_id: "sb-operation-resume-001",
+    action: "thread.resume",
+    cwd: workspace,
+    sandbox_mode: "workspace-write",
+    resume_thread_id: started.ids.thread_id
+  }));
+
+  assert.equal(resumed.status, 0, `${resumed.stderr}\n${resumed.stdout}`);
+  const receipt = JSON.parse(resumed.stdout);
+  assert.equal(receipt.terminal_state, "COMMITTED");
+  assert.equal(receipt.requested.sandbox_mode, "workspace-write");
+  const fakeState = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  assert.equal(fakeState.lastThreadResumeParams.sandbox, "workspace-write");
+  assert.equal(fakeState.lastThreadResumeParams.threadId, started.ids.thread_id);
+});
 
 function invoke(workspace, env, payload) {
   return run(process.execPath, [SCRIPT, "operation", "--input", JSON.stringify(payload), "--json"], { cwd: workspace, env });
