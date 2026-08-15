@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6-sb.4
+
+- Add an explicit dedicated app-server connection mode for reentrant worker recruitment so an active parent broker cannot block its own child dispatch.
+- Rehydrate the exact worker thread before a dedicated follow-up turn, preserving same-worker StartAck and implementation custody across short-lived transport processes.
+
 ## 1.0.6-sb.3
 
 - Bind the requested reasoning effort into app-server thread start and resume configuration so worker custody cannot silently inherit a different effort.

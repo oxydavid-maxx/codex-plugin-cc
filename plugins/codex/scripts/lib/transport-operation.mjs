@@ -15,6 +15,7 @@ const FORBIDDEN_OWNERSHIP_KEYS = new Set([
 ]);
 const NON_MUTATING_ACTIONS = new Set(["model.list", "thread.read", "job.status", "job.result"]);
 const SANDBOX_MODES = new Set(["read-only", "workspace-write"]);
+const CONNECTION_MODES = new Set(["shared", "dedicated"]);
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
@@ -66,11 +67,15 @@ function validate(payload) {
     requested_model: requiredString(payload.requested_model, "requested_model"),
     requested_effort: requiredString(payload.requested_effort, "requested_effort"),
     sandbox_mode: requiredString(payload.sandbox_mode, "sandbox_mode"),
+    connection_mode: payload.connection_mode == null
+      ? "shared"
+      : requiredString(payload.connection_mode, "connection_mode"),
     resume_thread_id: payload.resume_thread_id === null ? null : requiredString(payload.resume_thread_id, "resume_thread_id"),
     background: payload.background
   };
   if (!ACTIONS.has(operation.action)) throw new Error(`Unsupported operation action: ${operation.action}`);
   if (!SANDBOX_MODES.has(operation.sandbox_mode)) throw new Error(`Unsupported sandbox_mode: ${operation.sandbox_mode}`);
+  if (!CONNECTION_MODES.has(operation.connection_mode)) throw new Error(`Unsupported connection_mode: ${operation.connection_mode}`);
   if (typeof operation.background !== "boolean") throw new Error("operation.background must be boolean.");
   if (!fs.existsSync(operation.cwd) || !fs.statSync(operation.cwd).isDirectory()) throw new Error(`Operation cwd is unreachable: ${operation.cwd}`);
   if (["thread.resume", "thread.read", "turn.start", "turn.interrupt"].includes(operation.action) && !operation.resume_thread_id) {
@@ -91,10 +96,11 @@ function receipt(operation, terminalState, startedAt, extras = {}) {
     action: operation.action,
     target: { cwd: operation.cwd, reachability: "reachable", as_of: now() },
     requested: { model: operation.requested_model, effort: operation.requested_effort, sandbox_mode: operation.sandbox_mode },
+    connection_mode: operation.connection_mode,
     host_accepted: { model: null, effort: null, binding_source: null },
     effective: { model: null, effort: null, binding_source: null },
     ids: { job_id: null, thread_id: operation.resume_thread_id, turn_id: null },
-    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.3" },
+    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.4" },
     timestamps: { started_at: startedAt, completed_at: null },
     ...extras
   };
@@ -109,8 +115,11 @@ function modelBinding(response, operation) {
   };
 }
 
-async function withClient(cwd, fn) {
-  const client = await CodexAppServerClient.connect(cwd);
+async function withClient(cwd, fn, connectionMode = "shared") {
+  const client = await CodexAppServerClient.connect(
+    cwd,
+    connectionMode === "dedicated" ? { disableBroker: true } : {}
+  );
   try { return await fn(client); } finally { await client.close(); }
 }
 
@@ -121,7 +130,11 @@ async function preflightThread(client, threadId) {
 
 async function preflightOperation(operation) {
   if (["thread.resume", "thread.read", "turn.start", "turn.interrupt"].includes(operation.action)) {
-    return withClient(operation.cwd, (client) => preflightThread(client, operation.resume_thread_id));
+    return withClient(
+      operation.cwd,
+      (client) => preflightThread(client, operation.resume_thread_id),
+      operation.connection_mode
+    );
   }
   if (["job.status", "job.result", "job.cancel"].includes(operation.action)) {
     const jobId = requiredString(operation.job_id, "job_id");
@@ -137,7 +150,11 @@ async function preflightOperation(operation) {
     return { source_path: sourcePath };
   }
   // Starting a thread or listing models still requires a reachable app-server tool.
-  return withClient(operation.cwd, async () => ({ tool: "codex-app-server" }));
+  return withClient(
+    operation.cwd,
+    async () => ({ tool: "codex-app-server" }),
+    operation.connection_mode
+  );
 }
 
 async function executeLive(operation) {
@@ -179,9 +196,19 @@ async function executeLive(operation) {
       return { ids: { thread_id: operation.resume_thread_id, turn_id: turnId }, result, preflight: target };
     }
     const prompt = requiredString(operation.input, "input");
+    if (operation.connection_mode === "dedicated") {
+      await client.request("thread/resume", {
+        threadId: operation.resume_thread_id,
+        cwd: operation.cwd,
+        model: operation.requested_model,
+        approvalPolicy: "never",
+        sandbox: operation.sandbox_mode,
+        config: { model_reasoning_effort: operation.requested_effort }
+      });
+    }
     const result = await client.request("turn/start", { threadId: operation.resume_thread_id, input: [{ type: "text", text: prompt, text_elements: [] }], model: operation.requested_model, effort: operation.requested_effort, outputSchema: null });
     return { ids: { thread_id: operation.resume_thread_id, turn_id: result.turn?.id ?? null }, binding: modelBinding(result, operation), result, preflight: target };
-  });
+  }, operation.connection_mode);
 }
 
 export async function runTransportOperation(input) {

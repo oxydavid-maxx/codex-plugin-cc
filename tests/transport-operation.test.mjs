@@ -128,6 +128,46 @@ test("operation persists a committed thread start and replays its original recei
   assert.equal(replayReceipt.ids.thread_id, receipt.ids.thread_id);
 });
 
+test("dedicated operation bypasses the active parent broker and resumes the same worker for follow-up", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(workspace);
+  const poisonedBroker = process.platform === "win32"
+    ? "pipe:\\\\.\\pipe\\missing-skill-brain-parent-broker"
+    : "unix:/tmp/missing-skill-brain-parent-broker.sock";
+  const env = {
+    ...buildEnv(binDir),
+    CODEX_COMPANION_APP_SERVER_ENDPOINT: poisonedBroker
+  };
+
+  const started = invoke(workspace, env, operation({
+    cwd: workspace,
+    operation_id: "sb-dedicated-start-001",
+    connection_mode: "dedicated"
+  }));
+  assert.equal(started.status, 0, `${started.stderr}\n${started.stdout}`);
+  const startReceipt = JSON.parse(started.stdout);
+  assert.equal(startReceipt.terminal_state, "COMMITTED");
+  assert.equal(startReceipt.connection_mode, "dedicated");
+  assert.ok(startReceipt.ids.thread_id);
+
+  const followed = invoke(workspace, env, operation({
+    cwd: workspace,
+    operation_id: "sb-dedicated-followup-001",
+    action: "turn.start",
+    connection_mode: "dedicated",
+    resume_thread_id: startReceipt.ids.thread_id,
+    input: "StartAck only"
+  }));
+  assert.equal(followed.status, 0, `${followed.stderr}\n${followed.stdout}`);
+  const followReceipt = JSON.parse(followed.stdout);
+  assert.equal(followReceipt.terminal_state, "COMMITTED");
+  assert.equal(followReceipt.connection_mode, "dedicated");
+  assert.equal(followReceipt.ids.thread_id, startReceipt.ids.thread_id);
+  assert.ok(followReceipt.ids.turn_id);
+});
+
 test("operation rejects a conflicting payload before a second mutation", () => {
   const workspace = makeTempDir();
   const binDir = makeTempDir();
