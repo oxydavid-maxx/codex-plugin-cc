@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6-sb.5
+
+- Rehydrate an exact resumed thread before every target read so a fresh dedicated app-server client cannot reject a committed worker as unloaded before starting its follow-up turn.
+
 ## 1.0.6-sb.4
 
 - Add an explicit dedicated app-server connection mode for reentrant worker recruitment so an active parent broker cannot block its own child dispatch.

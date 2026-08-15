@@ -168,6 +168,34 @@ test("dedicated operation bypasses the active parent broker and resumes the same
   assert.ok(followReceipt.ids.turn_id);
 });
 
+test("dedicated follow-up rehydrates the exact thread before target read on a new client", () => {
+  const workspace = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir, "resume-before-read-required");
+  initGitRepo(workspace);
+  const env = buildEnv(binDir);
+  const started = JSON.parse(invoke(workspace, env, operation({
+    cwd: workspace,
+    operation_id: "sb-rehydrate-start-001",
+    connection_mode: "dedicated"
+  })).stdout);
+
+  const followed = invoke(workspace, env, operation({
+    cwd: workspace,
+    operation_id: "sb-rehydrate-followup-001",
+    action: "turn.start",
+    connection_mode: "dedicated",
+    resume_thread_id: started.ids.thread_id,
+    input: "StartAck only"
+  }));
+
+  assert.equal(followed.status, 0, `${followed.stderr}\n${followed.stdout}`);
+  const receipt = JSON.parse(followed.stdout);
+  assert.equal(receipt.terminal_state, "COMMITTED");
+  assert.equal(receipt.ids.thread_id, started.ids.thread_id);
+  assert.ok(receipt.ids.turn_id);
+});
+
 test("operation rejects a conflicting payload before a second mutation", () => {
   const workspace = makeTempDir();
   const binDir = makeTempDir();

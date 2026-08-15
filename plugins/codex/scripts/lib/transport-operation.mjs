@@ -100,7 +100,7 @@ function receipt(operation, terminalState, startedAt, extras = {}) {
     host_accepted: { model: null, effort: null, binding_source: null },
     effective: { model: null, effort: null, binding_source: null },
     ids: { job_id: null, thread_id: operation.resume_thread_id, turn_id: null },
-    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.4" },
+    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.5" },
     timestamps: { started_at: startedAt, completed_at: null },
     ...extras
   };
@@ -124,15 +124,28 @@ async function withClient(cwd, fn, connectionMode = "shared") {
 }
 
 async function preflightThread(client, threadId) {
-  // A read before resume/turn mutation makes archived or unreachable targets reject before mutation.
+  // Reading after rehydration makes archived or unreachable targets reject before turn mutation.
   return client.request("thread/read", { threadId });
+}
+
+async function rehydrateThread(client, operation) {
+  const response = await client.request("thread/resume", {
+    threadId: operation.resume_thread_id,
+    cwd: operation.cwd,
+    model: operation.requested_model,
+    approvalPolicy: "never",
+    sandbox: operation.sandbox_mode,
+    config: { model_reasoning_effort: operation.requested_effort }
+  });
+  const target = await preflightThread(client, operation.resume_thread_id);
+  return { response, target };
 }
 
 async function preflightOperation(operation) {
   if (["thread.resume", "thread.read", "turn.start", "turn.interrupt"].includes(operation.action)) {
     return withClient(
       operation.cwd,
-      (client) => preflightThread(client, operation.resume_thread_id),
+      (client) => rehydrateThread(client, operation),
       operation.connection_mode
     );
   }
@@ -180,14 +193,16 @@ async function executeLive(operation) {
   }
   return withClient(operation.cwd, async (client) => {
     if (operation.action === "model.list") return { result: await client.request("model/list", {}) };
-    if (operation.action === "thread.read") return { result: await preflightThread(client, operation.resume_thread_id) };
     if (operation.action === "thread.start") {
       const response = await client.request("thread/start", { cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: operation.sandbox_mode, config: { model_reasoning_effort: operation.requested_effort }, ephemeral: false });
       return { ids: { thread_id: response.thread.id }, binding: modelBinding(response, operation), result: response };
     }
-    const target = await preflightThread(client, operation.resume_thread_id);
+    const hydrated = await rehydrateThread(client, operation);
+    const { response, target } = hydrated;
+    if (operation.action === "thread.read") {
+      return { ids: { thread_id: operation.resume_thread_id }, binding: modelBinding(response, operation), result: target };
+    }
     if (operation.action === "thread.resume") {
-      const response = await client.request("thread/resume", { threadId: operation.resume_thread_id, cwd: operation.cwd, model: operation.requested_model, approvalPolicy: "never", sandbox: operation.sandbox_mode, config: { model_reasoning_effort: operation.requested_effort } });
       return { ids: { thread_id: response.thread.id }, binding: modelBinding(response, operation), result: response, preflight: target };
     }
     if (operation.action === "turn.interrupt") {
@@ -196,16 +211,6 @@ async function executeLive(operation) {
       return { ids: { thread_id: operation.resume_thread_id, turn_id: turnId }, result, preflight: target };
     }
     const prompt = requiredString(operation.input, "input");
-    if (operation.connection_mode === "dedicated") {
-      await client.request("thread/resume", {
-        threadId: operation.resume_thread_id,
-        cwd: operation.cwd,
-        model: operation.requested_model,
-        approvalPolicy: "never",
-        sandbox: operation.sandbox_mode,
-        config: { model_reasoning_effort: operation.requested_effort }
-      });
-    }
     const result = await client.request("turn/start", { threadId: operation.resume_thread_id, input: [{ type: "text", text: prompt, text_elements: [] }], model: operation.requested_model, effort: operation.requested_effort, outputSchema: null });
     return { ids: { thread_id: operation.resume_thread_id, turn_id: result.turn?.id ?? null }, binding: modelBinding(result, operation), result, preflight: target };
   }, operation.connection_mode);

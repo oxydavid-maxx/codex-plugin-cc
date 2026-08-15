@@ -16,6 +16,7 @@ const readline = require("node:readline");
 	const STATE_PATH = ${JSON.stringify(statePath)};
 	const BEHAVIOR = ${JSON.stringify(behavior)};
 	const interruptibleTurns = new Map();
+	const resumedThreadIds = new Set();
 
 	function loadState() {
 	  if (!fs.existsSync(STATE_PATH)) {
@@ -345,6 +346,9 @@ rl.on("line", (line) => {
       }
 
       case "thread/read": {
+		if (BEHAVIOR === "resume-before-read-required" && !resumedThreadIds.has(message.params.threadId)) {
+		  throw new Error("thread not loaded; resume exact thread before read");
+		}
         const thread = ensureThread(state, message.params.threadId);
         send({ id: message.id, result: { thread: buildThread(thread) } });
         break;
@@ -356,6 +360,7 @@ rl.on("line", (line) => {
         }
         state.lastThreadResumeParams = message.params;
         const thread = ensureThread(state, message.params.threadId);
+		resumedThreadIds.add(thread.id);
         thread.updatedAt = now();
         saveState(state);
         send({ id: message.id, result: { thread: buildThread(thread), model: message.params.model || "gpt-5.4", modelProvider: "openai", serviceTier: null, cwd: thread.cwd, approvalPolicy: "never", sandbox: { type: "readOnly", access: { type: "fullAccess" }, networkAccess: false }, reasoningEffort: message.params.config?.model_reasoning_effort ?? null } });
