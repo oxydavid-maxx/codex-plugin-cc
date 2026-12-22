@@ -100,7 +100,7 @@ function receipt(operation, terminalState, startedAt, extras = {}) {
     host_accepted: { model: null, effort: null, binding_source: null },
     effective: { model: null, effort: null, binding_source: null },
     ids: { job_id: null, thread_id: operation.resume_thread_id, turn_id: null },
-    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.5" },
+    provenance: { runtime: process.version, upstream_base: "db52e28f4d9ded852ab3942cea316258ae4ef346", fork_version: "1.0.6-sb.6" },
     timestamps: { started_at: startedAt, completed_at: null },
     ...extras
   };

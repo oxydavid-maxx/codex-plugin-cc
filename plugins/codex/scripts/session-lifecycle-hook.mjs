@@ -32,11 +32,26 @@ function shellEscape(value) {
   return `'${String(value).replace(/'/g, `'\"'\"'`)}'`;
 }
 
-function appendEnvVar(name, value) {
-  if (!process.env.CLAUDE_ENV_FILE || value == null || value === "") {
+// SessionStart fires again on every resume and compact with the same env file, and
+// Claude Code puts the whole file in front of each shell command. Replace our own
+// lines instead of appending, so the file cannot outgrow the Windows command limit.
+function writeEnvVars(vars) {
+  const envFile = process.env.CLAUDE_ENV_FILE;
+  const entries = Object.entries(vars).filter(([, value]) => value != null && value !== "");
+  if (!envFile || entries.length === 0) {
     return;
   }
-  fs.appendFileSync(process.env.CLAUDE_ENV_FILE, `export ${name}=${shellEscape(value)}\n`, "utf8");
+  const current = fs.existsSync(envFile) ? fs.readFileSync(envFile, "utf8") : "";
+  const kept = current
+    .split("\n")
+    .filter((line) => !entries.some(([name]) => line.startsWith(`export ${name}=`)))
+    .join("\n")
+    .replace(/\n+$/, "");
+  const ours = entries.map(([name, value]) => `export ${name}=${shellEscape(value)}\n`).join("");
+  const next = (kept ? `${kept}\n` : "") + ours;
+  if (next !== current) {
+    fs.writeFileSync(envFile, next, "utf8");
+  }
 }
 
 function cleanupSessionJobs(cwd, sessionId) {
@@ -75,9 +90,11 @@ function cleanupSessionJobs(cwd, sessionId) {
 }
 
 function handleSessionStart(input) {
-  appendEnvVar(SESSION_ID_ENV, input.session_id);
-  appendEnvVar(TRANSCRIPT_PATH_ENV, input.transcript_path);
-  appendEnvVar(PLUGIN_DATA_ENV, process.env[PLUGIN_DATA_ENV]);
+  writeEnvVars({
+    [SESSION_ID_ENV]: input.session_id,
+    [TRANSCRIPT_PATH_ENV]: input.transcript_path,
+    [PLUGIN_DATA_ENV]: process.env[PLUGIN_DATA_ENV]
+  });
 }
 
 async function handleSessionEnd(input) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6-sb.6
+
+- Keep one copy of the SessionStart exports in the Claude env file. Appending on every resume and compact grew the file past the Windows command limit, and the Bash tool then refused every command in long sessions.
+
 ## 1.0.6-sb.5
 
 - Rehydrate an exact resumed thread before every target read so a fresh dedicated app-server client cannot reject a committed worker as unloaded before starting its follow-up turn.
